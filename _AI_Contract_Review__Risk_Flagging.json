@@ -1,0 +1,362 @@
+{
+  "name": "\ud83d\udcdd AI Contract Review & Risk Flagging",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Webhook - Contract Submitted",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contract-review",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Extract Contract Text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "contract_text",
+              "value": "={{ $json.body.contract_text }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "contract_type",
+              "value": "={{ $json.body.contract_type }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "submitted_by",
+              "value": "={{ $json.body.submitted_by }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "counterparty",
+              "value": "={{ $json.body.counterparty }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "contract_value",
+              "value": "={{ $json.body.contract_value }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "review_email",
+              "value": "={{ $json.body.review_email }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node3",
+      "name": "AI Contract Analysis",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a senior contract attorney. Analyze this contract thoroughly and return a JSON object with:\n- contract_summary (3-4 sentence plain-English summary)\n- contract_type\n- parties (array of party names and roles)\n- key_dates (array of {date, description, criticality: 'low'|'medium'|'high'})\n- financial_terms (payment amounts, schedules, penalties)\n- key_obligations (array of {party, obligation, deadline})\n- termination_clauses (summary of how contract can be ended)\n- liability_cap (the maximum liability amount if specified)\n- indemnification (who indemnifies whom for what)\n- ip_ownership (who owns intellectual property created)\n- risk_flags (array of {severity: 'low'|'medium'|'high'|'critical', clause, issue, recommendation})\n- missing_clauses (array of important clauses that are absent)\n- negotiation_points (array of {clause, current_position, suggested_position, priority: 'low'|'medium'|'high'})\n- overall_risk_score (0-100, 0=very safe, 100=very risky)\n- recommendation ('approve'|'approve_with_changes'|'reject'|'legal_review_required')\n- executive_summary (2-3 sentences for executive decision-making)\n\nContract Type: {{ $json.contract_type }}\nCounterparty: {{ $json.counterparty }}\nContract Value: {{ $json.contract_value }}\n\nCONTRACT TEXT:\n{{ $json.contract_text }}\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Parse Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch(e) {\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  parsed = match ? JSON.parse(match[0]) : {};\n}\nreturn [{ json: { ...parsed, submitted_by: $('Extract Contract Text').first().json.submitted_by, counterparty: $('Extract Contract Text').first().json.counterparty, review_email: $('Extract Contract Text').first().json.review_email, contract_value: $('Extract Contract Text').first().json.contract_value, review_id: 'CR-' + Date.now(), reviewed_at: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Route by Risk Level",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1170,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "rules": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule1",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 70,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot Lead"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule2",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 40,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm Lead"
+            }
+          ],
+          "fallbackOutput": "extra"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Alert Legal Team - High Risk",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\ud83d\udea8 Legal Review Required - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\ud83d\udea8 Legal Review Required</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>=\ud83d\udea8 *HIGH RISK CONTRACT REQUIRES LEGAL REVIEW*\n\n*Review ID:* {{ $json.review_id }}\n*Submitted By:* {{ $json.submitted_by }}\n*Counterparty:* {{ $json.counterparty }}\n*Contract Value:* {{ $json.contract_value }}\n*Risk Score:* {{ $json.overall_risk_score }}/100\n*Recommendation:* {{ $json.recommendation.toUpperCase() }}\n\n*Executive Summary:*\n{{ $json.executive_summary }}\n\n*Critical Risk Flags:*\n{{ $json.risk_flags ? $json.risk_flags.filter(r => r.severity === 'critical' || r.severity === 'high').map(r => '\u2022 ' + r.issue).join('\\n') : 'None' }}\n\n*Missing Clauses:*\n{{ $json.missing_clauses ? $json.missing_clauses.join('\\n\u2022 ') : 'None' }}</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Send Review Report Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        350
+      ],
+      "parameters": {
+        "fromEmail": "legal@yourbusiness.com",
+        "toEmail": "={{ $json.review_email }}",
+        "subject": "=Contract Review Complete - {{ $json.counterparty }} [Risk: {{ $json.overall_risk_score }}/100] - {{ $json.review_id }}",
+        "emailType": "html",
+        "html": "=<html><body style='font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px;'><h1 style='color: #1e293b;'>Contract Review Report</h1><p><strong>Review ID:</strong> {{ $json.review_id }}</p><p><strong>Counterparty:</strong> {{ $json.counterparty }}</p><p><strong>Reviewed At:</strong> {{ $json.reviewed_at }}</p><div style='background: {{ $json.overall_risk_score >= 70 ? '#fee2e2' : $json.overall_risk_score >= 40 ? '#fef3c7' : '#d1fae5' }}; padding: 15px; border-radius: 8px; margin: 20px 0;'><h2>Risk Score: {{ $json.overall_risk_score }}/100</h2><p><strong>Recommendation:</strong> {{ $json.recommendation }}</p><p>{{ $json.executive_summary }}</p></div><h2>Contract Summary</h2><p>{{ $json.contract_summary }}</p><h2>Risk Flags</h2><ul>{{ $json.risk_flags ? $json.risk_flags.map(r => '<li><strong>[' + r.severity.toUpperCase() + ']</strong> ' + r.issue + ' - <em>' + r.recommendation + '</em></li>').join('') : '<li>None identified</li>' }}</ul><h2>Negotiation Points</h2><ul>{{ $json.negotiation_points ? $json.negotiation_points.map(p => '<li><strong>' + p.clause + '</strong>: ' + p.suggested_position + '</li>').join('') : '<li>None</li>' }}</ul><h2>Missing Clauses</h2><ul>{{ $json.missing_clauses ? $json.missing_clauses.map(c => '<li>' + c + '</li>').join('') : '<li>None</li>' }}</ul></body></html>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Save Contract Record",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1400,
+        600
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contract_Reviews"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Review_ID": "={{ $json.review_id }}",
+            "Counterparty": "={{ $json.counterparty }}",
+            "Contract_Value": "={{ $json.contract_value }}",
+            "Risk_Score": "={{ $json.overall_risk_score }}",
+            "Recommendation": "={{ $json.recommendation }}",
+            "Submitted_By": "={{ $json.submitted_by }}",
+            "Reviewed_At": "={{ $json.reviewed_at }}",
+            "Executive_Summary": "={{ $json.executive_summary }}",
+            "Status": "Reviewed"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Contract Submitted": {
+      "main": [
+        [
+          {
+            "node": "Extract Contract Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Contract Text": {
+      "main": [
+        [
+          {
+            "node": "AI Contract Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Contract Analysis": {
+      "main": [
+        [
+          {
+            "node": "Parse Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Analysis": {
+      "main": [
+        [
+          {
+            "node": "Route by Risk Level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Risk Level": {
+      "main": [
+        [
+          {
+            "node": "Alert Legal Team - High Risk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Review Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Review Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Legal Team - High Risk": {
+      "main": [
+        [
+          {
+            "node": "Save Contract Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Review Report Email": {
+      "main": [
+        [
+          {
+            "node": "Save Contract Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

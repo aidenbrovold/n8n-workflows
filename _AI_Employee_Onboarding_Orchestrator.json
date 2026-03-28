@@ -1,0 +1,326 @@
+{
+  "name": "\ud83e\uddd1\u200d\ud83d\udcbc AI Employee Onboarding Orchestrator",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Webhook - New Hire Added",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-hire",
+        "options": {}
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Set Hire Details",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "full_name",
+              "value": "={{ $json.body.full_name }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "email",
+              "value": "={{ $json.body.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "role",
+              "value": "={{ $json.body.role }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "department",
+              "value": "={{ $json.body.department }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "start_date",
+              "value": "={{ $json.body.start_date }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "manager_email",
+              "value": "={{ $json.body.manager_email }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node3",
+      "name": "AI Generate Onboarding Plan",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an expert HR onboarding specialist. Create a comprehensive, personalized onboarding plan for a new employee. Return a JSON object with:\n- welcome_email_subject\n- welcome_email_body (warm, personalized HTML email welcoming them)\n- manager_briefing (2-3 paragraphs briefing the manager on how to prepare, what to cover in day 1 meeting)\n- week1_tasks (array of {day, task, description, responsible: 'new_hire'|'manager'|'hr'})\n- week2_tasks (array of same format)\n- week3_4_tasks (array of same format)\n- 30_day_goals (array of 3-5 measurable goals)\n- 60_day_goals (array of 3-5 measurable goals)\n- 90_day_goals (array of 3-5 measurable goals)\n- tools_to_setup (array of tools/systems they'll need access to based on role)\n- key_people_to_meet (array of {role, reason})\n- recommended_training (array of {topic, type: 'video'|'doc'|'shadowing'|'course'})\n\nNew Hire Details:\nName: {{ $json.full_name }}\nRole: {{ $json.role }}\nDepartment: {{ $json.department }}\nStart Date: {{ $json.start_date }}\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Parse Onboarding Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch(e) {\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  parsed = match ? JSON.parse(match[0]) : {};\n}\nreturn [{ json: { ...parsed, hire_name: $('Set Hire Details').first().json.full_name, hire_email: $('Set Hire Details').first().json.email, hire_role: $('Set Hire Details').first().json.role, manager_email: $('Set Hire Details').first().json.manager_email } }];"
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Send Welcome Email to New Hire",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1170,
+        150
+      ],
+      "parameters": {
+        "fromEmail": "hr@yourbusiness.com",
+        "toEmail": "={{ $json.hire_email }}",
+        "subject": "={{ $json.welcome_email_subject }}",
+        "emailType": "html",
+        "html": "={{ $json.welcome_email_body }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Send Manager Briefing",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1170,
+        350
+      ],
+      "parameters": {
+        "fromEmail": "hr@yourbusiness.com",
+        "toEmail": "={{ $json.manager_email }}",
+        "subject": "=Action Required: Preparing for {{ $json.hire_name }}'s First Day",
+        "emailType": "text",
+        "text": "=Hi,\n\n{{ $json.hire_name }} starts on {{ $('Set Hire Details').first().json.start_date }} as {{ $json.hire_role }}. Here's your briefing:\n\n{{ $json.manager_briefing }}\n\nKey tools to set up: {{ $json.tools_to_setup ? $json.tools_to_setup.join(', ') : 'See onboarding portal' }}\n\nBest,\nHR Team",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Create Onboarding Record",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1170,
+        550
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Onboarding"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.hire_name }}",
+            "Email": "={{ $json.hire_email }}",
+            "Role": "={{ $json.hire_role }}",
+            "Start_Date": "={{ $('Set Hire Details').first().json.start_date }}",
+            "Department": "={{ $('Set Hire Details').first().json.department }}",
+            "Manager": "={{ $json.manager_email }}",
+            "Status": "Active",
+            "30_Day_Goals": "={{ $json['30_day_goals'] ? $json['30_day_goals'].join('\\n') : '' }}",
+            "60_Day_Goals": "={{ $json['60_day_goals'] ? $json['60_day_goals'].join('\\n') : '' }}",
+            "90_Day_Goals": "={{ $json['90_day_goals'] ? $json['90_day_goals'].join('\\n') : '' }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Notify HR Slack",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        350
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\ud83e\uddd1\u200d\ud83d\udcbc HR Onboarding Update - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\ud83e\uddd1\u200d\ud83d\udcbc HR Onboarding Update</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>=\ud83c\udf89 *New Hire Onboarding Started!*\n\n*Name:* {{ $json.hire_name }}\n*Role:* {{ $json.hire_role }}\n*Department:* {{ $('Set Hire Details').first().json.department }}\n*Start Date:* {{ $('Set Hire Details').first().json.start_date }}\n*Manager:* {{ $json.manager_email }}\n\n\u2705 Welcome email sent\n\u2705 Manager briefed\n\u2705 Onboarding record created\n\u2705 30/60/90 day goals set</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - New Hire Added": {
+      "main": [
+        [
+          {
+            "node": "Set Hire Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Hire Details": {
+      "main": [
+        [
+          {
+            "node": "AI Generate Onboarding Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Generate Onboarding Plan": {
+      "main": [
+        [
+          {
+            "node": "Parse Onboarding Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Onboarding Plan": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Email to New Hire",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Manager Briefing",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create Onboarding Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Welcome Email to New Hire": {
+      "main": [
+        [
+          {
+            "node": "Notify HR Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Manager Briefing": {
+      "main": [
+        [
+          {
+            "node": "Notify HR Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Onboarding Record": {
+      "main": [
+        [
+          {
+            "node": "Notify HR Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

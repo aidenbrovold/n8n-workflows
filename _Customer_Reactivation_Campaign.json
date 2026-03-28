@@ -1,0 +1,206 @@
+{
+  "name": "\ud83d\udd04 Customer Reactivation Campaign",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reactivation",
+        "options": {}
+      },
+      "id": "re-1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "b3f17bbf-5401-409e-b2aa-d2668332b272"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "customer_name",
+              "value": "={{$json.body.name}}",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "customer_phone",
+              "value": "={{$json.body.phone}}",
+              "type": "string"
+            },
+            {
+              "id": "c3",
+              "name": "last_service",
+              "value": "={{$json.body.last_service || 'your last visit'}}",
+              "type": "string"
+            },
+            {
+              "id": "c4",
+              "name": "last_service_date",
+              "value": "={{$json.body.last_date || ''}}",
+              "type": "string"
+            },
+            {
+              "id": "c5",
+              "name": "business_name",
+              "value": "={{$json.body.business_name || 'Our Company'}}",
+              "type": "string"
+            },
+            {
+              "id": "c6",
+              "name": "business_phone",
+              "value": "={{$json.body.business_phone || 'YOUR_TWILIO_PHONE'}}",
+              "type": "string"
+            },
+            {
+              "id": "c7",
+              "name": "offer",
+              "value": "={{$json.body.offer || '10% off your next service'}}",
+              "type": "string"
+            },
+            {
+              "id": "c8",
+              "name": "owner_email",
+              "value": "={{$json.body.owner_email || 'itsaidenbrovold@gmail.com'}}",
+              "type": "string"
+            },
+            {
+              "id": "c9",
+              "name": "timestamp",
+              "value": "={{$now.toISO()}}",
+              "type": "string"
+            },
+            {
+              "id": "c10",
+              "name": "twilio_from",
+              "value": "YOUR_TWILIO_PHONE",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "re-2",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        470,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_ACCOUNT_SID/Messages.json",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{$json.customer_phone}}"
+            },
+            {
+              "name": "From",
+              "value": "={{$json.twilio_from}}"
+            },
+            {
+              "name": "Body",
+              "value": "=Hey {{$json.customer_name}}! It's been a while since {{$json.last_service}} with {{$json.business_name}}. We'd love to see you again \u2014 enjoy {{$json.offer}}! Book now: {{$json.business_phone}}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "a68ef6ba",
+      "name": "SMS - Reactivation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        200
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "e9EKS94RdtOBQqPl",
+          "name": "Twilio Basic Auth"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "aidenbrovold@yahoo.com",
+        "toEmail": "={{$json.owner_email}}",
+        "subject": "=\ud83d\udd04 Reactivation sent to {{$json.customer_name}}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px'><h2 style='color:#7c3aed'>\ud83d\udd04 Reactivation Sent</h2><table style='border-collapse:collapse;width:100%;margin:16px 0'><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Customer</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.customer_name}}</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Last Service</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.last_service}} ({{$json.last_service_date}})</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Offer</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.offer}}</td></tr></table><p style='color:#6b7280;font-size:12px'>Automated by A to Z AI Systems</p></div>",
+        "options": {}
+      },
+      "id": "887c5eed",
+      "name": "Email - Reactivation Log",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        700,
+        420
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "eKD04DzK974spgHh",
+          "name": "SMTP account"
+        },
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      },
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Config": {
+      "main": [
+        [
+          {
+            "node": "SMS - Reactivation",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Reactivation Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

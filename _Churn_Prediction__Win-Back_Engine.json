@@ -1,0 +1,521 @@
+{
+  "name": "\ud83d\udc94 Churn Prediction & Win-Back Engine",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Schedule - Daily Churn Scan",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Get Active Customers",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Customers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.Name }}",
+            "Email": "={{ $json.Email }}",
+            "Plan": "={{ $json.Plan }}",
+            "MRR": "={{ $json.MRR }}",
+            "Status": "={{ $json.Status }}",
+            "Created_Date": "={{ $json.Created_Date }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node3",
+      "name": "Split Customers",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Get Customer Activity",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        940,
+        150
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Activity_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Customer_ID": "={{ $json.Customer_ID }}",
+            "Date": "={{ $json.Date }}",
+            "Action": "={{ $json.Action }}",
+            "Details": "={{ $json.Details }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Get Support Tickets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        940,
+        450
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Support_Tickets"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Ticket_ID": "={{ $json.Ticket_ID }}",
+            "From": "={{ $json.From }}",
+            "Subject": "={{ $json.Subject }}",
+            "Category": "={{ $json.Category }}",
+            "Priority": "={{ $json.Priority }}",
+            "Sentiment": "={{ $json.Sentiment }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node6",
+      "name": "AI Churn Prediction",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a customer success expert specializing in churn prediction. Analyze this customer's data and return a JSON object with:\n- churn_probability (0-100)\n- churn_risk (low/medium/high/critical)\n- churn_timeline (immediate/within_30_days/within_90_days/unlikely)\n- risk_factors (array of specific reasons they might churn)\n- positive_signals (array of reasons they might stay)\n- customer_health_score (0-100)\n- recommended_action (do_nothing/nurture_email/personal_outreach/urgent_call/offer_discount)\n- win_back_offer (specific offer to retain them, e.g. '20% discount for 3 months')\n- personalized_email_subject\n- personalized_email_body (warm, empathetic, value-focused retention email)\n- account_manager_talking_points (array of 3-5 points for a phone call)\n\nCustomer: {{ $('Split Customers').item.json.fields.Name }}\nEmail: {{ $('Split Customers').item.json.fields.Email }}\nPlan: {{ $('Split Customers').item.json.fields.Plan }}\nMonthly Value: {{ $('Split Customers').item.json.fields.MRR }}\nCustomer Since: {{ $('Split Customers').item.json.fields.Created_Date }}\nLast Login: {{ $('Split Customers').item.json.fields.Last_Login }}\nNPS Score: {{ $('Split Customers').item.json.fields.NPS_Score }}\n\nRecent Activity (last 30 days):\n{{ JSON.stringify($('Get Customer Activity').item.json, null, 2).substring(0, 1500) }}\n\nSupport Tickets (last 60 days):\n{{ JSON.stringify($('Get Support Tickets').item.json, null, 2).substring(0, 1000) }}\n\nToday: {{ $now.toISODate() }}\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Parse Churn Prediction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch(e) {\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  parsed = match ? JSON.parse(match[0]) : {};\n}\nconst customer = $('Split Customers').first().json;\nreturn [{ json: { ...parsed, customer_id: customer.id, customer_name: customer.fields.Name, customer_email: customer.fields.Email, mrr: customer.fields.MRR, plan: customer.fields.Plan, scanned_at: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Filter - At Risk Customers",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        1670,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.churn_probability }}",
+              "rightValue": 40,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node9",
+      "name": "Route by Risk Level",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1900,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "rules": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule1",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 70,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot Lead"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule2",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 40,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm Lead"
+            }
+          ],
+          "fallbackOutput": "extra"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node10",
+      "name": "Alert Account Manager - Critical",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        2130,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\ud83d\udc94 Churn Risk Alert - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\ud83d\udc94 Churn Risk Alert</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>=\ud83d\udea8 *CRITICAL CHURN RISK - Call Required Today*\n\n*Customer:* {{ $json.customer_name }}\n*Email:* {{ $json.customer_email }}\n*Plan:* {{ $json.plan }}\n*MRR at Risk:* ${{ $json.mrr }}/mo\n*Churn Probability:* {{ $json.churn_probability }}%\n*Timeline:* {{ $json.churn_timeline }}\n\n*Risk Factors:*\n{{ $json.risk_factors ? $json.risk_factors.join('\\n\u2022 ') : 'Unknown' }}\n\n*Win-Back Offer to Use:* {{ $json.win_back_offer }}\n\n*Talking Points:*\n{{ $json.account_manager_talking_points ? $json.account_manager_talking_points.join('\\n\u2022 ') : 'See full report' }}</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node11",
+      "name": "Send Win-Back Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        2130,
+        350
+      ],
+      "parameters": {
+        "fromEmail": "success@yourbusiness.com",
+        "toEmail": "={{ $json.customer_email }}",
+        "subject": "={{ $json.personalized_email_subject }}",
+        "emailType": "html",
+        "html": "={{ $json.personalized_email_body }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node12",
+      "name": "Update Customer Risk Score",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2130,
+        600
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Customers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Churn_Risk": "={{ $json.churn_risk }}",
+            "Churn_Probability": "={{ $json.churn_probability }}",
+            "Health_Score": "={{ $json.customer_health_score }}",
+            "Churn_Risk_Checked": "1",
+            "Last_Risk_Scan": "={{ $json.scanned_at }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Daily Churn Scan": {
+      "main": [
+        [
+          {
+            "node": "Get Active Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Active Customers": {
+      "main": [
+        [
+          {
+            "node": "Split Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Customers": {
+      "main": [
+        [
+          {
+            "node": "Get Customer Activity",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Support Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Customer Activity": {
+      "main": [
+        [
+          {
+            "node": "AI Churn Prediction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Support Tickets": {
+      "main": [
+        [
+          {
+            "node": "AI Churn Prediction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Churn Prediction": {
+      "main": [
+        [
+          {
+            "node": "Parse Churn Prediction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Churn Prediction": {
+      "main": [
+        [
+          {
+            "node": "Filter - At Risk Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter - At Risk Customers": {
+      "main": [
+        [
+          {
+            "node": "Route by Risk Level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Risk Level": {
+      "main": [
+        [
+          {
+            "node": "Alert Account Manager - Critical",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Win-Back Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Account Manager - Critical": {
+      "main": [
+        [
+          {
+            "node": "Update Customer Risk Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Win-Back Email": {
+      "main": [
+        [
+          {
+            "node": "Update Customer Risk Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

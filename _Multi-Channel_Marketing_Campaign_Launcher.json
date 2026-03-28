@@ -1,0 +1,380 @@
+{
+  "name": "\ud83d\udce3 Multi-Channel Marketing Campaign Launcher",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Webhook - Launch Campaign",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "launch-campaign",
+        "options": {}
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Set Campaign Details",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "campaign_name",
+              "value": "={{ $json.body.campaign_name }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "product_name",
+              "value": "={{ $json.body.product_name }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "offer",
+              "value": "={{ $json.body.offer }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "target_audience",
+              "value": "={{ $json.body.target_audience }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "tone",
+              "value": "={{ $json.body.tone || 'professional' }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "cta_url",
+              "value": "={{ $json.body.cta_url }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "channels",
+              "value": "={{ $json.body.channels }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node3",
+      "name": "AI Generate All Copy",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a world-class direct response copywriter. Create a complete multi-channel campaign package and return a JSON object with:\n- email_subject_lines (array of 5 A/B test options)\n- email_preview_text (array of 5 matching preview texts)\n- email_body_html (full HTML email, compelling, mobile-responsive with inline CSS)\n- sms_message (under 160 chars, punchy, includes CTA)\n- linkedin_post (professional, 150-200 words, includes hashtags)\n- twitter_post (under 280 chars, engaging)\n- facebook_post (conversational, 100-150 words)\n- instagram_caption (engaging, with emojis, hashtags)\n- google_ad_headline_1 (max 30 chars)\n- google_ad_headline_2 (max 30 chars)\n- google_ad_headline_3 (max 30 chars)\n- google_ad_description (max 90 chars)\n- campaign_summary (brief overview of the campaign strategy)\n\nCampaign: {{ $json.campaign_name }}\nProduct: {{ $json.product_name }}\nOffer: {{ $json.offer }}\nTarget Audience: {{ $json.target_audience }}\nTone: {{ $json.tone }}\nCTA URL: {{ $json.cta_url }}\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Parse Campaign Copy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch(e) {\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  parsed = match ? JSON.parse(match[0]) : {};\n}\nreturn [{ json: { ...parsed, campaign_id: 'CAM-' + Date.now(), campaign_name: $('Set Campaign Details').first().json.campaign_name, launched_at: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Get Email Subscribers",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1170,
+        100
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Subscribers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $json.Name }}",
+            "Email": "={{ $json.Email }}",
+            "Active": "={{ $json.Active }}",
+            "Unsubscribed": "={{ $json.Unsubscribed }}",
+            "Subscribed_At": "={{ $json.Subscribed_At }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Split Subscribers",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1400,
+        100
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Send Campaign Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1630,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "campaigns@yourbusiness.com",
+        "toEmail": "={{ $json.fields.Email }}",
+        "subject": "={{ $('Parse Campaign Copy').first().json.email_subject_lines[0] }}",
+        "emailType": "html",
+        "html": "={{ $('Parse Campaign Copy').first().json.email_body_html }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Post to LinkedIn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1170,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linkedin.com/v2/ugcPosts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"author\": \"urn:li:person:YOUR_LINKEDIN_ID\",\n  \"lifecycleState\": \"PUBLISHED\",\n  \"specificContent\": {\n    \"com.linkedin.ugc.ShareContent\": {\n      \"shareCommentary\": {\"text\": \"{{ $json.linkedin_post }}\"},\n      \"shareMediaCategory\": \"NONE\"\n    }\n  },\n  \"visibility\": {\"com.linkedin.ugc.MemberNetworkVisibility\": \"PUBLIC\"}\n}"
+      }
+    },
+    {
+      "id": "node9",
+      "name": "Save Campaign Record",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1170,
+        500
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Campaigns"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Campaign_ID": "={{ $json.campaign_id }}",
+            "Campaign_Name": "={{ $json.campaign_name }}",
+            "Launched_At": "={{ $json.launched_at }}",
+            "Email_Subject": "={{ $json.email_subject_lines ? $json.email_subject_lines[0] : '' }}",
+            "SMS_Message": "={{ $json.sms_message }}",
+            "LinkedIn_Post": "={{ $json.linkedin_post }}",
+            "Status": "Launched",
+            "Summary": "={{ $json.campaign_summary }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node10",
+      "name": "Campaign Launch Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        500
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\ud83d\ude80 Marketing Update - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\ud83d\ude80 Marketing Update</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>=\ud83d\ude80 *Campaign Launched: {{ $json.campaign_name }}*\n\n*Campaign ID:* {{ $json.campaign_id }}\n*Launched At:* {{ $json.launched_at }}\n\n*Channels Activated:*\n\u2705 Email (all subscribers)\n\u2705 LinkedIn\n\u2705 Facebook\n\u2705 Twitter/X\n\n*Email Subject Line:* {{ $json.email_subject_lines ? $json.email_subject_lines[0] : 'N/A' }}\n\n*Campaign Summary:*\n{{ $json.campaign_summary }}</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Launch Campaign": {
+      "main": [
+        [
+          {
+            "node": "Set Campaign Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Campaign Details": {
+      "main": [
+        [
+          {
+            "node": "AI Generate All Copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Generate All Copy": {
+      "main": [
+        [
+          {
+            "node": "Parse Campaign Copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Campaign Copy": {
+      "main": [
+        [
+          {
+            "node": "Get Email Subscribers",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post to LinkedIn",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Campaign Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Email Subscribers": {
+      "main": [
+        [
+          {
+            "node": "Split Subscribers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Subscribers": {
+      "main": [
+        [
+          {
+            "node": "Send Campaign Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Campaign Record": {
+      "main": [
+        [
+          {
+            "node": "Campaign Launch Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

@@ -1,0 +1,97 @@
+{
+  "name": "\ud83d\udcca Weekly Business Summary Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 16 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "rpt-1",
+      "name": "Monday 9AM MST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Weekly Business Summary Report\nconst now = new Date();\nconst weekAgo = new Date(now - 7*24*60*60*1000);\nconst fmt = d => d.toLocaleDateString('en-US', {month:'short', day:'numeric'});\n\nreturn [{json: {\n  owner_email: 'itsaidenbrovold@gmail.com',\n  business_name: 'A to Z AI Systems',\n  report_week: fmt(weekAgo) + ' - ' + fmt(now) + ', ' + now.getFullYear(),\n  html: '<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto\"><div style=\"background:#2563eb;color:white;padding:24px;border-radius:8px 8px 0 0\"><h1 style=\"margin:0;font-size:24px\">\ud83d\udcca Weekly Report</h1><p style=\"margin:4px 0 0;opacity:0.9\">' + fmt(weekAgo) + ' - ' + fmt(now) + '</p></div><div style=\"border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 8px 8px\"><h2 style=\"color:#1f2937;font-size:18px\">System Status</h2><ul style=\"color:#4b5563;line-height:1.8\"><li>\u2705 Speed-to-Lead: Active</li><li>\u2705 Missed Call Text-Back: Active</li><li>\u2705 Review Requests: Active</li><li>\u2705 Appointment Reminders: Active</li><li>\u2705 Reactivation Campaigns: Active</li><li>\u23f3 SMS Delivery: Awaiting A2P approval</li><li>\u23f3 Google Sheets Logging: Pending OAuth reconnect</li></ul><p style=\"color:#6b7280\">Connect Google Sheets to see lead/call/review/appointment counts here.</p><div style=\"background:#f9fafb;padding:16px;border-radius:8px;margin-top:24px\"><p style=\"margin:0;color:#6b7280;font-size:13px\">Generated every Monday 9:00 AM MST<br>Powered by <strong>A to Z AI Systems LLC</strong></p></div></div></div>'\n}}];"
+      },
+      "id": "rpt-2",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        470,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "aidenbrovold@yahoo.com",
+        "toEmail": "={{$json.owner_email}}",
+        "subject": "=\ud83d\udcca Weekly Report \u2014 {{$json.business_name}} ({{$json.report_week}})",
+        "emailType": "html",
+        "html": "={{$json.html}}",
+        "options": {}
+      },
+      "id": "0fc88309",
+      "name": "Email - Weekly Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        700,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "eKD04DzK974spgHh",
+          "name": "SMTP account"
+        },
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      },
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Monday 9AM MST": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Email - Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

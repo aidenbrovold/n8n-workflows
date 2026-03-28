@@ -1,0 +1,407 @@
+{
+  "name": "\ud83d\udce6 Smart Inventory Reorder & Demand Forecasting",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Schedule - Daily Inventory Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Get All Products",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Inventory"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Product_Name": "={{ $json.Product_Name }}",
+            "Current_Stock": "={{ $json.Current_Stock }}",
+            "Reorder_Point": "={{ $json.Reorder_Point }}",
+            "Lead_Time_Days": "={{ $json.Lead_Time_Days }}",
+            "Unit_Cost": "={{ $json.Unit_Cost }}",
+            "Active": "={{ $json.Active }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node3",
+      "name": "Split Products",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Get Sales History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        940,
+        150
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sales_History"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Product_ID": "={{ $json.Product_ID }}",
+            "Sale_Date": "={{ $json.Sale_Date }}",
+            "Quantity": "={{ $json.Quantity }}",
+            "Revenue": "={{ $json.Revenue }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node5",
+      "name": "AI Demand Forecast",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        1170,
+        150
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a supply chain analyst. Analyze inventory levels and sales history to make reorder recommendations. Return a JSON object with:\n- product_id\n- product_name\n- current_stock\n- daily_velocity (average units sold per day over last 90 days)\n- days_of_stock_remaining (current_stock / daily_velocity)\n- predicted_stockout_date (ISO date)\n- reorder_needed (true/false)\n- recommended_reorder_quantity\n- recommended_reorder_date (ISO date - when to place the order)\n- urgency (critical/high/medium/low)\n- reasoning (1-2 sentences explaining the recommendation)\n- seasonal_factors (any seasonal considerations)\n\nProduct: {{ $('Split Products').item.json.fields.Product_Name }}\nProduct ID: {{ $('Split Products').item.json.id }}\nCurrent Stock: {{ $('Split Products').item.json.fields.Current_Stock }}\nReorder Point: {{ $('Split Products').item.json.fields.Reorder_Point }}\nLead Time Days: {{ $('Split Products').item.json.fields.Lead_Time_Days }}\nUnit Cost: {{ $('Split Products').item.json.fields.Unit_Cost }}\n\nSales History (last 90 days):\n{{ JSON.stringify($json, null, 2).substring(0, 2000) }}\n\nToday: {{ $now.toISODate() }}\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Parse Forecast",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        150
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch(e) {\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  parsed = match ? JSON.parse(match[0]) : {};\n}\nreturn [{ json: parsed }];"
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Filter - Needs Reorder",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        1630,
+        150
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reorder_needed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Generate Purchase Order",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1860,
+        150
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Purchase_Orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "PO_Number": "=PO-{{ Date.now() }}",
+            "Product_ID": "={{ $json.product_id }}",
+            "Product_Name": "={{ $json.product_name }}",
+            "Order_Quantity": "={{ $json.recommended_reorder_quantity }}",
+            "Urgency": "={{ $json.urgency }}",
+            "Days_Remaining": "={{ $json.days_of_stock_remaining }}",
+            "Predicted_Stockout": "={{ $json.predicted_stockout_date }}",
+            "Reorder_Date": "={{ $json.recommended_reorder_date }}",
+            "Reasoning": "={{ $json.reasoning }}",
+            "Status": "Pending Approval",
+            "Created_At": "={{ $now.toISOString() }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node9",
+      "name": "Alert Procurement Team",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        2090,
+        150
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\ud83d\udce6 Procurement Alert - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\ud83d\udce6 Procurement Alert</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>={{ $json.urgency === 'critical' ? '\ud83d\udea8' : $json.urgency === 'high' ? '\u26a0\ufe0f' : '\ud83d\udce6' }} *Reorder Required - {{ $json.urgency.toUpperCase() }}*\n\n*Product:* {{ $json.product_name }}\n*Current Stock:* {{ $json.current_stock }} units\n*Days Remaining:* {{ Math.round($json.days_of_stock_remaining) }} days\n*Predicted Stockout:* {{ $json.predicted_stockout_date }}\n*Recommended Order:* {{ $json.recommended_reorder_quantity }} units\n*Order By:* {{ $json.recommended_reorder_date }}\n\n_{{ $json.reasoning }}_</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node10",
+      "name": "Update Inventory Forecast",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1400,
+        450
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Inventory"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Daily_Velocity": "={{ $json.daily_velocity }}",
+            "Days_Remaining": "={{ $json.days_of_stock_remaining }}",
+            "Last_Forecast": "={{ $now.toISOString() }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Daily Inventory Check": {
+      "main": [
+        [
+          {
+            "node": "Get All Products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Products": {
+      "main": [
+        [
+          {
+            "node": "Split Products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Products": {
+      "main": [
+        [
+          {
+            "node": "Get Sales History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Sales History": {
+      "main": [
+        [
+          {
+            "node": "AI Demand Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Demand Forecast": {
+      "main": [
+        [
+          {
+            "node": "Parse Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Forecast": {
+      "main": [
+        [
+          {
+            "node": "Filter - Needs Reorder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Inventory Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter - Needs Reorder": {
+      "main": [
+        [
+          {
+            "node": "Generate Purchase Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Purchase Order": {
+      "main": [
+        [
+          {
+            "node": "Alert Procurement Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

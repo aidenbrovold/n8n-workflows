@@ -1,0 +1,366 @@
+{
+  "name": "\ud83d\udcc5 Appointment Reminder Sequence",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "appointment-booked",
+        "options": {}
+      },
+      "id": "ap-1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "ede436d9-554e-4a26-9bfe-81a4fd3ae415"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "customer_name",
+              "value": "={{$json.body.name}}",
+              "type": "string"
+            },
+            {
+              "id": "b2",
+              "name": "customer_phone",
+              "value": "={{$json.body.phone}}",
+              "type": "string"
+            },
+            {
+              "id": "b3",
+              "name": "appointment_date",
+              "value": "={{$json.body.date}}",
+              "type": "string"
+            },
+            {
+              "id": "b4",
+              "name": "appointment_time",
+              "value": "={{$json.body.time}}",
+              "type": "string"
+            },
+            {
+              "id": "b5",
+              "name": "service_type",
+              "value": "={{$json.body.service || 'appointment'}}",
+              "type": "string"
+            },
+            {
+              "id": "b6",
+              "name": "business_name",
+              "value": "={{$json.body.business_name || 'Our Company'}}",
+              "type": "string"
+            },
+            {
+              "id": "b7",
+              "name": "business_phone",
+              "value": "={{$json.body.business_phone || 'YOUR_TWILIO_PHONE'}}",
+              "type": "string"
+            },
+            {
+              "id": "b8",
+              "name": "owner_email",
+              "value": "={{$json.body.owner_email || 'itsaidenbrovold@gmail.com'}}",
+              "type": "string"
+            },
+            {
+              "id": "b9",
+              "name": "timestamp",
+              "value": "={{$now.toISO()}}",
+              "type": "string"
+            },
+            {
+              "id": "b10",
+              "name": "twilio_from",
+              "value": "YOUR_TWILIO_PHONE",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ap-2",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        470,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_ACCOUNT_SID/Messages.json",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{$json.customer_phone}}"
+            },
+            {
+              "name": "From",
+              "value": "={{$json.twilio_from}}"
+            },
+            {
+              "name": "Body",
+              "value": "=\u2705 Confirmed! {{$json.customer_name}}, your {{$json.service_type}} with {{$json.business_name}} is booked for {{$json.appointment_date}} at {{$json.appointment_time}}. Call {{$json.business_phone}} with questions."
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "cdcc4674",
+      "name": "SMS - Confirmation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        200
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "e9EKS94RdtOBQqPl",
+          "name": "Twilio Basic Auth"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "aidenbrovold@yahoo.com",
+        "toEmail": "={{$json.owner_email}}",
+        "subject": "=\ud83d\udcc5 New Booking: {{$json.customer_name}} \u2014 {{$json.appointment_date}} at {{$json.appointment_time}}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px'><h2 style='color:#059669'>\ud83d\udcc5 New Appointment</h2><table style='border-collapse:collapse;width:100%;margin:16px 0'><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Customer</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.customer_name}} ({{$json.customer_phone}})</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Service</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.service_type}}</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Date/Time</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.appointment_date}} at {{$json.appointment_time}}</td></tr></table><p>Reminders scheduled: 24h + 2h before.</p><p style='color:#6b7280;font-size:12px'>Automated by A to Z AI Systems</p></div>",
+        "options": {}
+      },
+      "id": "30e58a97",
+      "name": "Email - Booking Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        700,
+        420
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "eKD04DzK974spgHh",
+          "name": "SMTP account"
+        },
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "minutes"
+      },
+      "id": "ap-5",
+      "name": "Wait 24h Before",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        930,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_ACCOUNT_SID/Messages.json",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{$json.customer_phone}}"
+            },
+            {
+              "name": "From",
+              "value": "={{$json.twilio_from}}"
+            },
+            {
+              "name": "Body",
+              "value": "=\u23f0 Reminder: {{$json.customer_name}}, your {{$json.service_type}} with {{$json.business_name}} is tomorrow ({{$json.appointment_date}}) at {{$json.appointment_time}}. See you then!"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "bc9fd476",
+      "name": "SMS - 24hr Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        300
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "e9EKS94RdtOBQqPl",
+          "name": "Twilio Basic Auth"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "minutes"
+      },
+      "id": "ap-7",
+      "name": "Wait 2h Before",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1390,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_ACCOUNT_SID/Messages.json",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{$json.customer_phone}}"
+            },
+            {
+              "name": "From",
+              "value": "={{$json.twilio_from}}"
+            },
+            {
+              "name": "Body",
+              "value": "=\ud83d\udd14 {{$json.customer_name}}, your {{$json.service_type}} with {{$json.business_name}} is in about 2 hours ({{$json.appointment_time}}). We're looking forward to it!"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "35ecc0e7",
+      "name": "SMS - 2hr Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1620,
+        300
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "e9EKS94RdtOBQqPl",
+          "name": "Twilio Basic Auth"
+        }
+      },
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Config": {
+      "main": [
+        [
+          {
+            "node": "SMS - Confirmation",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Booking Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Booking Alert": {
+      "main": [
+        [
+          {
+            "node": "Wait 24h Before",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 24h Before": {
+      "main": [
+        [
+          {
+            "node": "SMS - 24hr Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SMS - 24hr Reminder": {
+      "main": [
+        [
+          {
+            "node": "Wait 2h Before",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2h Before": {
+      "main": [
+        [
+          {
+            "node": "SMS - 2hr Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

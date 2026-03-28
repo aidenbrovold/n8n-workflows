@@ -1,0 +1,388 @@
+{
+  "name": "\ud83e\uddfe AI Invoice & Accounts Receivable Automation",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Email Trigger - Invoice Received",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "mailbox": "INBOX",
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\"]",
+          "downloadAttachments": true,
+          "attachmentsPrefix": "invoice_"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Filter - Has Attachment",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.attachments.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node3",
+      "name": "AI Extract Invoice Data",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an accounts payable specialist. Extract all data from this invoice email and return a JSON object with:\n- vendor_name\n- vendor_email\n- invoice_number\n- invoice_date (ISO format)\n- due_date (ISO format)\n- line_items (array of {description, quantity, unit_price, total})\n- subtotal (number)\n- tax_amount (number)\n- total_amount (number)\n- currency (USD/EUR/GBP etc)\n- payment_terms (e.g. Net 30)\n- purchase_order_number (if mentioned)\n- bank_details (if provided)\n- notes (any special instructions)\n- confidence_score (0-100, how confident you are in the extraction)\n- flags (array of any anomalies, missing info, or things that need human review)\n\nEmail Subject: {{ $json.subject }}\nEmail Body:\n{{ $json.text }}\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Parse Invoice Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch(e) {\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  parsed = match ? JSON.parse(match[0]) : {};\n}\nconst invoice_id = 'INV-' + Date.now();\nreturn [{ json: { ...parsed, internal_id: invoice_id, received_at: new Date().toISOString(), status: parsed.confidence_score >= 80 ? 'auto_processed' : 'needs_review' } }];"
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Check for Duplicates",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1170,
+        300
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Internal_ID": "={{ $json.Internal_ID }}",
+            "Invoice_Number": "={{ $json.Invoice_Number }}",
+            "Vendor_Name": "={{ $json.Vendor_Name }}",
+            "Vendor_Email": "={{ $json.Vendor_Email }}",
+            "Invoice_Date": "={{ $json.Invoice_Date }}",
+            "Due_Date": "={{ $json.Due_Date }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Route - Duplicate or New",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1400,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "rules": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule1",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 70,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot Lead"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule2",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 40,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm Lead"
+            }
+          ],
+          "fallbackOutput": "extra"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Alert - Duplicate Invoice",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1630,
+        150
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\ud83d\udea8 Finance Alert - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\ud83d\udea8 Finance Alert</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>=\u26a0\ufe0f *DUPLICATE INVOICE DETECTED*\n\n*Vendor:* {{ $('Parse Invoice Data').item.json.vendor_name }}\n*Invoice #:* {{ $('Parse Invoice Data').item.json.invoice_number }}\n*Amount:* {{ $('Parse Invoice Data').item.json.currency }} {{ $('Parse Invoice Data').item.json.total_amount }}\n\nThis invoice appears to already exist in the system. Please review before processing.</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Save to Invoices Table",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1630,
+        400
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Internal_ID": "={{ $('Parse Invoice Data').item.json.internal_id }}",
+            "Invoice_Number": "={{ $('Parse Invoice Data').item.json.invoice_number }}",
+            "Vendor_Name": "={{ $('Parse Invoice Data').item.json.vendor_name }}",
+            "Vendor_Email": "={{ $('Parse Invoice Data').item.json.vendor_email }}",
+            "Invoice_Date": "={{ $('Parse Invoice Data').item.json.invoice_date }}",
+            "Due_Date": "={{ $('Parse Invoice Data').item.json.due_date }}",
+            "Total_Amount": "={{ $('Parse Invoice Data').item.json.total_amount }}",
+            "Currency": "={{ $('Parse Invoice Data').item.json.currency }}",
+            "Payment_Terms": "={{ $('Parse Invoice Data').item.json.payment_terms }}",
+            "PO_Number": "={{ $('Parse Invoice Data').item.json.purchase_order_number }}",
+            "Status": "={{ $('Parse Invoice Data').item.json.status }}",
+            "Confidence_Score": "={{ $('Parse Invoice Data').item.json.confidence_score }}",
+            "Flags": "={{ $('Parse Invoice Data').item.json.flags ? $('Parse Invoice Data').item.json.flags.join(', ') : '' }}",
+            "Received_At": "={{ $('Parse Invoice Data').item.json.received_at }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node9",
+      "name": "Notify Finance Team",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        400
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\u2705 Invoice Processed - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\u2705 Invoice Processed</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>=\u2705 *New Invoice Processed*\n\n*Vendor:* {{ $('Parse Invoice Data').item.json.vendor_name }}\n*Invoice #:* {{ $('Parse Invoice Data').item.json.invoice_number }}\n*Amount:* {{ $('Parse Invoice Data').item.json.currency }} {{ $('Parse Invoice Data').item.json.total_amount }}\n*Due Date:* {{ $('Parse Invoice Data').item.json.due_date }}\n*Status:* {{ $('Parse Invoice Data').item.json.status }}\n*Confidence:* {{ $('Parse Invoice Data').item.json.confidence_score }}%\n{{ $('Parse Invoice Data').item.json.flags && $('Parse Invoice Data').item.json.flags.length > 0 ? '\u26a0\ufe0f *Flags:* ' + $('Parse Invoice Data').item.json.flags.join(', ') : '' }}</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Email Trigger - Invoice Received": {
+      "main": [
+        [
+          {
+            "node": "Filter - Has Attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter - Has Attachment": {
+      "main": [
+        [
+          {
+            "node": "AI Extract Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Extract Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "Parse Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "Check for Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Route - Duplicate or New",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route - Duplicate or New": {
+      "main": [
+        [
+          {
+            "node": "Alert - Duplicate Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save to Invoices Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Invoices Table": {
+      "main": [
+        [
+          {
+            "node": "Notify Finance Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

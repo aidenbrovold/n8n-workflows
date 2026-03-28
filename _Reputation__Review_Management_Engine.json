@@ -1,0 +1,298 @@
+{
+  "name": "\u2b50 Reputation & Review Management Engine",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Schedule - Daily Review Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Fetch Google Reviews",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://maps.googleapis.com/maps/api/place/details/json?place_id=YOUR_PLACE_ID&fields=reviews,rating,user_ratings_total&key=YOUR_GOOGLE_PLACES_API_KEY",
+        "options": {}
+      }
+    },
+    {
+      "id": "node3",
+      "name": "Filter New Reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const reviews = $input.first().json.result?.reviews || [];\nconst oneDayAgo = Date.now() / 1000 - 86400;\nconst newReviews = reviews.filter(r => r.time > oneDayAgo);\nif (newReviews.length === 0) return [];\nreturn newReviews.map(r => ({ json: r }));"
+      }
+    },
+    {
+      "id": "node4",
+      "name": "AI Generate Response",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        940,
+        300
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a professional reputation manager. Generate a response to this Google review and return a JSON object with:\n- response_text (professional, warm, personalised response - 2-4 sentences)\n- sentiment (positive/neutral/negative)\n- rating (the star rating)\n- needs_escalation (true if rating <= 2 or contains serious complaint)\n- escalation_reason (why it needs escalation if applicable)\n- internal_notes (any internal observations for the business owner)\n\nReviewer: {{ $json.author_name }}\nRating: {{ $json.rating }}/5 stars\nReview: {{ $json.text }}\n\nBusiness Name: YOUR_BUSINESS_NAME\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Parse Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1170,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry { parsed = JSON.parse(aiText); }\ncatch(e) { const m = aiText.match(/\\{[\\s\\S]*\\}/); parsed = m ? JSON.parse(m[0]) : {}; }\nreturn [{ json: { ...parsed, author: $('Filter New Reviews').item.json.author_name, review_text: $('Filter New Reviews').item.json.text, review_time: new Date($('Filter New Reviews').item.json.time * 1000).toISOString() } }];"
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Route - Needs Escalation?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1400,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "rules": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule1",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 70,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot Lead"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule2",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 40,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm Lead"
+            }
+          ],
+          "fallbackOutput": "extra"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Alert Owner - Bad Review",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1630,
+        150
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_CLIENT_EMAIL",
+        "subject": "=\ud83d\udea8 Negative Review Alert - {{ $json.rating }}\u2b50 from {{ $json.author }}",
+        "emailType": "html",
+        "html": "=<h2>Negative Review Requires Your Attention</h2><p><strong>Reviewer:</strong> {{ $json.author }}</p><p><strong>Rating:</strong> {{ $json.rating }}/5</p><p><strong>Review:</strong> {{ $json.review_text }}</p><p><strong>Escalation Reason:</strong> {{ $json.escalation_reason }}</p><h3>Suggested Response:</h3><p>{{ $json.response_text }}</p>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Log Review to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1630,
+        450
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Reviews"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Author": "={{ $json.author }}",
+            "Rating": "={{ $json.rating }}",
+            "Review": "={{ $json.review_text }}",
+            "Sentiment": "={{ $json.sentiment }}",
+            "Response": "={{ $json.response_text }}",
+            "Escalated": "={{ $json.needs_escalation }}",
+            "Date": "={{ $json.review_time }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Daily Review Check": {
+      "main": [
+        [
+          {
+            "node": "Fetch Google Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Google Reviews": {
+      "main": [
+        [
+          {
+            "node": "Filter New Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Reviews": {
+      "main": [
+        [
+          {
+            "node": "AI Generate Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Generate Response": {
+      "main": [
+        [
+          {
+            "node": "Parse Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Response": {
+      "main": [
+        [
+          {
+            "node": "Route - Needs Escalation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route - Needs Escalation?": {
+      "main": [
+        [
+          {
+            "node": "Alert Owner - Bad Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Review to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

@@ -1,0 +1,299 @@
+{
+  "name": "\u2b50 Review Request Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "review-request",
+        "options": {}
+      },
+      "id": "rr-1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "3a3441b9-95af-46a3-b1af-3141b4d8a3dd"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "customer_name",
+              "value": "={{$json.body.name}}",
+              "type": "string"
+            },
+            {
+              "id": "r2",
+              "name": "customer_phone",
+              "value": "={{$json.body.phone}}",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "service_type",
+              "value": "={{$json.body.service || 'service'}}",
+              "type": "string"
+            },
+            {
+              "id": "r4",
+              "name": "business_name",
+              "value": "={{$json.body.business_name || 'Our Company'}}",
+              "type": "string"
+            },
+            {
+              "id": "r5",
+              "name": "google_review_link",
+              "value": "={{$json.body.review_link || 'https://g.page/review'}}",
+              "type": "string"
+            },
+            {
+              "id": "r6",
+              "name": "owner_email",
+              "value": "={{$json.body.owner_email || 'itsaidenbrovold@gmail.com'}}",
+              "type": "string"
+            },
+            {
+              "id": "r7",
+              "name": "timestamp",
+              "value": "={{$now.toISO()}}",
+              "type": "string"
+            },
+            {
+              "id": "r8",
+              "name": "twilio_from",
+              "value": "YOUR_TWILIO_PHONE",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "rr-2",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        470,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "hours"
+      },
+      "id": "rr-3",
+      "name": "Wait 2 Hours",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_ACCOUNT_SID/Messages.json",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{$json.customer_phone}}"
+            },
+            {
+              "name": "From",
+              "value": "={{$json.twilio_from}}"
+            },
+            {
+              "name": "Body",
+              "value": "=Hi {{$json.customer_name}}! Thanks for choosing {{$json.business_name}} for your {{$json.service_type}}. We'd love your feedback \u2014 a quick Google review helps us a lot! {{$json.google_review_link}}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "db1a1e0f",
+      "name": "SMS - Review Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        930,
+        200
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "e9EKS94RdtOBQqPl",
+          "name": "Twilio Basic Auth"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "aidenbrovold@yahoo.com",
+        "toEmail": "={{$json.owner_email}}",
+        "subject": "=\u2b50 Review request sent to {{$json.customer_name}}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px'><h2 style='color:#f59e0b'>\u2b50 Review Request Sent</h2><table style='border-collapse:collapse;width:100%;margin:16px 0'><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Customer</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.customer_name}}</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Service</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.service_type}}</td></tr></table><p>Follow-up in 48 hours.</p><p style='color:#6b7280;font-size:12px'>Automated by A to Z AI Systems</p></div>",
+        "options": {}
+      },
+      "id": "29645db1",
+      "name": "Email - Review Sent",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        930,
+        420
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "eKD04DzK974spgHh",
+          "name": "SMTP account"
+        },
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "amount": 48,
+        "unit": "hours"
+      },
+      "id": "rr-5",
+      "name": "Wait 48 Hours",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_ACCOUNT_SID/Messages.json",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{$json.customer_phone}}"
+            },
+            {
+              "name": "From",
+              "value": "={{$json.twilio_from}}"
+            },
+            {
+              "name": "Body",
+              "value": "=Hey {{$json.customer_name}}, friendly reminder from {{$json.business_name}} \u2014 if you have a moment, we'd really appreciate a quick review! Takes 30 seconds: {{$json.google_review_link}} Thank you! \ud83d\ude4f"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "20a33d7c",
+      "name": "SMS - Follow-Up",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1390,
+        300
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "e9EKS94RdtOBQqPl",
+          "name": "Twilio Basic Auth"
+        }
+      },
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Config": {
+      "main": [
+        [
+          {
+            "node": "Wait 2 Hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2 Hours": {
+      "main": [
+        [
+          {
+            "node": "SMS - Review Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Review Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SMS - Review Request": {
+      "main": [
+        [
+          {
+            "node": "Wait 48 Hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 48 Hours": {
+      "main": [
+        [
+          {
+            "node": "SMS - Follow-Up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

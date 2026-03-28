@@ -1,0 +1,335 @@
+{
+  "name": "\ud83d\udcb0 Subscription Payment Failure Recovery",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Webhook - Stripe Payment Failed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "stripe-payment-failed",
+        "options": {}
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Extract Payment Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "customer_name",
+              "value": "={{ $json.body.data.object.customer_email }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "customer_email",
+              "value": "={{ $json.body.data.object.customer_email }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "amount",
+              "value": "={{ ($json.body.data.object.amount / 100).toFixed(2) }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "currency",
+              "value": "={{ $json.body.data.object.currency.toUpperCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "failure_reason",
+              "value": "={{ $json.body.data.object.last_payment_error?.message || 'Unknown' }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "invoice_id",
+              "value": "={{ $json.body.data.object.id }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "attempt_count",
+              "value": "={{ $json.body.data.object.attempt_count || 1 }}",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node3",
+      "name": "Route by Attempt Count",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "rules": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule1",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 70,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot Lead"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "id": "rule2",
+                    "leftValue": "={{ $json.lead_score }}",
+                    "rightValue": 40,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm Lead"
+            }
+          ],
+          "fallbackOutput": "extra"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Send Friendly Email - Attempt 1",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        940,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "={{ $json.customer_email }}",
+        "subject": "=Action needed: Payment issue with your account",
+        "emailType": "html",
+        "html": "=<div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;'><h2 style='color: #1a4a1a;'>Hi {{ $json.customer_name }},</h2><p>We noticed there was a small hiccup processing your recent payment of <strong>{{ $json.currency }} ${{ $json.amount }}</strong>.</p><p>This happens sometimes \u2014 it could be an expired card, insufficient funds, or a bank security check. The good news is it's usually a quick fix!</p><p><strong>Here's what to do:</strong></p><ol><li>Log into your account</li><li>Go to Billing Settings</li><li>Update your payment method</li></ol><p>Once updated, we'll automatically retry the payment. If you need any help, just reply to this email.</p><p>Thanks for being a valued customer!</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Send SMS - Attempt 2",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        940,
+        350
+      ],
+      "parameters": {
+        "operation": "send",
+        "from": "YOUR_TWILIO_PHONE",
+        "to": "={{ $json.customer_phone || '+1XXXXXXXXXX' }}",
+        "message": "=Hi {{ $json.customer_name }}, your payment of ${{ $json.amount }} failed again. Please update your card at [link] to keep your account active. Reply HELP for assistance."
+      },
+      "credentials": {
+        "twilioApi": {
+          "id": "5rLDHMmewsBzdnUQ",
+          "name": "Twilio - Fork and Flame"
+        }
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Send Final Warning - Attempt 3+",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        940,
+        600
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "={{ $json.customer_email }}",
+        "subject": "=Important: Your account will be suspended in 48 hours",
+        "emailType": "html",
+        "html": "=<div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border-top: 4px solid #e53e3e;'><h2>Hi {{ $json.customer_name }},</h2><p>We've made several attempts to process your payment of <strong>${{ $json.amount }}</strong> without success.</p><p><strong>Your account will be suspended in 48 hours</strong> if payment is not received.</p><p>To keep your account active, please update your payment method immediately.</p><p>As a valued customer, we'd hate to lose you. If you're experiencing financial difficulty, please reach out \u2014 we may be able to help with a payment plan.</p><a href='#' style='display:inline-block;background:#1a4a1a;color:white;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:16px;'>Update Payment Now</a></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    },
+    {
+      "id": "node7",
+      "name": "Log Failed Payment",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1200,
+        350
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Failed_Payments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Invoice_ID": "={{ $json.invoice_id }}",
+            "Customer_Email": "={{ $json.customer_email }}",
+            "Amount": "={{ $json.amount }}",
+            "Currency": "={{ $json.currency }}",
+            "Failure_Reason": "={{ $json.failure_reason }}",
+            "Attempt": "={{ $json.attempt_count }}",
+            "Date": "={{ $now.toISOString() }}",
+            "Status": "Failed"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Stripe Payment Failed": {
+      "main": [
+        [
+          {
+            "node": "Extract Payment Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Payment Data": {
+      "main": [
+        [
+          {
+            "node": "Route by Attempt Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Attempt Count": {
+      "main": [
+        [
+          {
+            "node": "Send Friendly Email - Attempt 1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send SMS - Attempt 2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Final Warning - Attempt 3+",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Friendly Email - Attempt 1": {
+      "main": [
+        [
+          {
+            "node": "Log Failed Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send SMS - Attempt 2": {
+      "main": [
+        [
+          {
+            "node": "Log Failed Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Final Warning - Attempt 3+": {
+      "main": [
+        [
+          {
+            "node": "Log Failed Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

@@ -1,0 +1,393 @@
+{
+  "name": "\ud83d\udd0d Competitor & Market Intelligence Monitor",
+  "nodes": [
+    {
+      "id": "node1",
+      "name": "Schedule - Daily Monitor",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "node2",
+      "name": "Get Competitor List",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Competitors"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Company_Name": "={{ $json.Company_Name }}",
+            "Website": "={{ $json.Website }}",
+            "Active": "={{ $json.Active }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node3",
+      "name": "Split Competitors",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        710,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "node4",
+      "name": "Scrape Competitor Website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        940,
+        150
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://r.jina.ai/{{ $json.fields.Website }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node5",
+      "name": "Search News & Mentions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        940,
+        400
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://serpapi.com/search.json?q={{ encodeURIComponent($json.fields.Company_Name) }}&tbm=nws&num=5&api_key=YOUR_SERPAPI_KEY",
+        "options": {}
+      }
+    },
+    {
+      "id": "node6",
+      "name": "Search Job Postings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        940,
+        600
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://serpapi.com/search.json?q={{ encodeURIComponent($json.fields.Company_Name + ' jobs site:linkedin.com') }}&num=5&api_key=YOUR_SERPAPI_KEY",
+        "options": {}
+      }
+    },
+    {
+      "id": "node7",
+      "name": "AI Intelligence Analysis",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        350
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a competitive intelligence analyst. Analyze all data about this competitor and extract strategic insights. Return a JSON object with:\n- company_name\n- key_changes (array of notable changes on website vs typical)\n- new_products_or_features (array, empty if none found)\n- pricing_changes (description or null)\n- messaging_shifts (how their positioning/messaging has changed)\n- hiring_signals (what job postings reveal about strategy: e.g. 'Heavy AI hiring suggests product pivot')\n- recent_news (array of {headline, url, significance})\n- threat_level (low/medium/high - how much should we worry this week?)\n- opportunities (array of gaps or weaknesses we can exploit)\n- strategic_summary (2-3 sentence executive summary)\n- recommended_actions (array of 2-3 concrete actions our team should take)\n\nCompany: {{ $('Split Competitors').item.json.fields.Company_Name }}\n\nWebsite Content:\n{{ $('Scrape Competitor Website').item.json.data.substring(0, 2000) }}\n\nRecent News:\n{{ JSON.stringify($('Search News & Mentions').item.json.news_results || [], null, 2).substring(0, 1500) }}\n\nJob Postings:\n{{ JSON.stringify($('Search Job Postings').item.json.organic_results || [], null, 2).substring(0, 1000) }}\n\nReturn ONLY valid JSON."
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI - Aiden"
+        }
+      }
+    },
+    {
+      "id": "node8",
+      "name": "Parse Intelligence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        350
+      ],
+      "parameters": {
+        "jsCode": "const aiText = $input.first().json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch(e) {\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  parsed = match ? JSON.parse(match[0]) : {};\n}\nreturn [{ json: { ...parsed, analyzed_at: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "node9",
+      "name": "Store Intelligence Report",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1670,
+        350
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Intelligence_Reports"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Company": "={{ $json.company_name }}",
+            "Threat_Level": "={{ $json.threat_level }}",
+            "Strategic_Summary": "={{ $json.strategic_summary }}",
+            "Key_Changes": "={{ $json.key_changes ? $json.key_changes.join('\\n') : '' }}",
+            "Opportunities": "={{ $json.opportunities ? $json.opportunities.join('\\n') : '' }}",
+            "Recommended_Actions": "={{ $json.recommended_actions ? $json.recommended_actions.join('\\n') : '' }}",
+            "Report_Date": "={{ $json.analyzed_at }}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "node10",
+      "name": "Route - High Threat Alert",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        1670,
+        550
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.threat_level }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node11",
+      "name": "Urgent Slack Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1900,
+        550
+      ],
+      "parameters": {
+        "fromEmail": "YOUR_EMAIL",
+        "toEmail": "YOUR_EMAIL",
+        "subject": "=\ud83d\udea8 Leadership Alert - {{ $now.format('MMM D, YYYY h:mm A') }}",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;'><h2 style='color:#1a4a1a;border-bottom:2px solid #1a4a1a;padding-bottom:10px;'>\ud83d\udea8 Leadership Alert</h2><pre style='white-space:pre-wrap;font-family:Arial,sans-serif;line-height:1.6;'>=\ud83d\udea8 *HIGH THREAT COMPETITOR ALERT*\n\n*Competitor:* {{ $json.company_name }}\n*Threat Level:* HIGH\n\n*Strategic Summary:*\n{{ $json.strategic_summary }}\n\n*Key Changes Detected:*\n{{ $json.key_changes ? $json.key_changes.join('\\n\u2022 ') : 'None' }}\n\n*Opportunities for Us:*\n{{ $json.opportunities ? $json.opportunities.join('\\n\u2022 ') : 'None' }}\n\n*Recommended Actions:*\n{{ $json.recommended_actions ? $json.recommended_actions.join('\\n\u2022 ') : 'None' }}</pre><p style='color:#999;font-size:12px;margin-top:20px;'>Sent by n8n automation \u2022 {{ $now.format('MMM D, YYYY h:mm A') }}</p></div>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Daily Monitor": {
+      "main": [
+        [
+          {
+            "node": "Get Competitor List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Competitor List": {
+      "main": [
+        [
+          {
+            "node": "Split Competitors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Competitors": {
+      "main": [
+        [
+          {
+            "node": "Scrape Competitor Website",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Search News & Mentions",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Search Job Postings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Competitor Website": {
+      "main": [
+        [
+          {
+            "node": "AI Intelligence Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search News & Mentions": {
+      "main": [
+        [
+          {
+            "node": "AI Intelligence Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Job Postings": {
+      "main": [
+        [
+          {
+            "node": "AI Intelligence Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Intelligence Analysis": {
+      "main": [
+        [
+          {
+            "node": "Parse Intelligence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Intelligence": {
+      "main": [
+        [
+          {
+            "node": "Store Intelligence Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Route - High Threat Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route - High Threat Alert": {
+      "main": [
+        [
+          {
+            "node": "Urgent Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}

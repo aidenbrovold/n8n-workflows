@@ -1,0 +1,200 @@
+{
+  "name": "\u26a1 Speed-to-Lead Auto-Responder",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "speed-to-lead",
+        "options": {}
+      },
+      "id": "stl-1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "18f39a73-d65d-4399-9d73-1a66617d2f12"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "business_name",
+              "value": "={{$json.body.business_name || 'Our Company'}}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "business_phone",
+              "value": "={{$json.body.business_phone || 'YOUR_TWILIO_PHONE'}}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "owner_email",
+              "value": "={{$json.body.owner_email || 'itsaidenbrovold@gmail.com'}}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "lead_name",
+              "value": "={{$json.body.name || 'Valued Customer'}}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "lead_phone",
+              "value": "={{$json.body.phone}}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "lead_email",
+              "value": "={{$json.body.email || ''}}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "lead_source",
+              "value": "={{$json.body.source || 'Website'}}",
+              "type": "string"
+            },
+            {
+              "id": "a8",
+              "name": "timestamp",
+              "value": "={{$now.toISO()}}",
+              "type": "string"
+            },
+            {
+              "id": "a9",
+              "name": "twilio_from",
+              "value": "YOUR_TWILIO_PHONE",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "stl-2",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        470,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_ACCOUNT_SID/Messages.json",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{$json.lead_phone}}"
+            },
+            {
+              "name": "From",
+              "value": "={{$json.twilio_from}}"
+            },
+            {
+              "name": "Body",
+              "value": "=Hi {{$json.lead_name}}! Thanks for reaching out to {{$json.business_name}}. We got your message and will be in touch within 15 minutes. Need us now? Call {{$json.business_phone}}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "ae4e1b2a",
+      "name": "SMS - Lead Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        180
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "e9EKS94RdtOBQqPl",
+          "name": "Twilio Basic Auth"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "aidenbrovold@yahoo.com",
+        "toEmail": "={{$json.owner_email}}",
+        "subject": "=\ud83d\udea8 New Lead: {{$json.lead_name}} ({{$json.lead_source}})",
+        "emailType": "html",
+        "html": "=<div style='font-family:Arial,sans-serif;max-width:600px'><h2 style='color:#2563eb'>\ud83d\udea8 New Lead Alert</h2><table style='border-collapse:collapse;width:100%;margin:16px 0'><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Name</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.lead_name}}</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Phone</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.lead_phone}}</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Email</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.lead_email}}</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Source</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.lead_source}}</td></tr><tr><td style='padding:10px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:bold'>Time</td><td style='padding:10px;border:1px solid #e5e7eb'>{{$json.timestamp}}</td></tr></table><p style='color:#dc2626;font-weight:bold;font-size:18px'>\u26a1 Call them back NOW!</p><p style='color:#6b7280;font-size:12px'>Automated by A to Z AI Systems</p></div>",
+        "options": {}
+      },
+      "id": "a940426d",
+      "name": "Email - Notify Owner",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        700,
+        420
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "eKD04DzK974spgHh",
+          "name": "SMTP account"
+        },
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail - YOUR_EMAIL"
+        }
+      },
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Config": {
+      "main": [
+        [
+          {
+            "node": "SMS - Lead Reply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Notify Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}
